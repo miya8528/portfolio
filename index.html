@@ -247,22 +247,17 @@ function readingPicture(n,img){
  pic.append(img);
  return pic;
 }
-function detach(entry){
- clearTimeout(entry.timer);
- if(entry.img){
-  entry.img.onload=entry.img.onerror=null;
-  entry.node.remove();
-  entry.img.remove();
-  entry.img.removeAttribute('src');
-  entry.img=null;
- }else if(entry.node)entry.node.remove();
- entry.node=null;
+function discard(entry,job){
+ entry.jobs.delete(job);clearTimeout(job.timer);
+ job.img.onload=job.img.onerror=null;
+ job.node.remove();job.img.remove();job.img.removeAttribute('src');
 }
 function release(n){
  const entry=readers.get(n);
  if(!entry)return;
- readers.delete(n);
- detach(entry);
+ readers.delete(n);clearTimeout(entry.timer);
+ for(const job of entry.jobs)discard(entry,job);
+ if(entry.retry)entry.retry.remove();
  sheets[n].classList.remove('ok','fail');
 }
 function attempt(n,entry,step){
@@ -271,54 +266,66 @@ function attempt(n,entry,step){
  img.draggable=false;img.alt=pageLabel(n);img.decoding='async';
  img.fetchPriority=visible(n)||n===target?'high':'low';
  const node=step===0?readingPicture(n,img):img;
- entry.img=img;entry.node=node;entry.state='loading';
- const live=()=>readers.get(n)===entry&&entry.img===img;
+ const job={img,node};
+ entry.jobs.add(job);entry.step=step;entry.state='loading';
+ const live=()=>readers.get(n)===entry&&entry.jobs.has(job);
  function done(){
   if(!live())return;
   if(!img.naturalWidth){failed();return}
-  clearTimeout(entry.timer);
-  entry.state='ok';sheet.classList.add('ok');
+  clearTimeout(job.timer);
+  for(const other of entry.jobs)if(other!==job)discard(entry,other);
+  entry.img=img;entry.step=step;entry.state='ok';sheet.classList.add('ok');
  }
  function failed(){
   if(!live())return;
+  discard(entry,job);
+  if(entry.jobs.size)return;
   if(!visible(n)&&n!==target){release(n);return}
   sheet.classList.remove('ok');
-  detach(entry);
-  if(step<2&&navigator.onLine!==false){
+  if(entry.step<2&&navigator.onLine!==false){
    entry.state='waiting';
    entry.timer=setTimeout(()=>{
     if(readers.get(n)!==entry)return;
-    if(visible(n)||n===target)attempt(n,entry,step+1);
+    if(visible(n)||n===target)attempt(n,entry,entry.step+1);
     else release(n);
-   },step===0?400:1200);
+   },entry.step===0?400:1200);
    return;
   }
   entry.state='error';sheet.classList.add('fail');
   const retry=document.createElement('button');
   retry.className='retry';retry.textContent='重新加载第 '+pad(n)+' 页';
   retry.onclick=e=>{e.stopPropagation();release(n);load(n)};
-  entry.node=retry;art.append(retry);
+  entry.retry=retry;art.append(retry);
  }
  function check(){
   if(!live()||entry.state==='ok')return;
   if(img.complete&&img.naturalWidth){done();return}
-  if(document.hidden){entry.timer=setTimeout(check,3000);return}
+  if(document.hidden){job.timer=setTimeout(check,3000);return}
+  if(step===0&&!job.waited){
+   if(!visible(n)&&n!==target){release(n);return}
+   job.waited=true;job.timer=setTimeout(check,26000);
+   const noExtra=navigator.connection&&navigator.connection.saveData;
+   if(!noExtra&&!(img.currentSrc||'').endsWith('.webp'))attempt(n,entry,1);
+   return;
+  }
   failed();
  }
  img.onload=done;img.onerror=failed;
  art.prepend(node);
  img.src=step===2?url(n):compatible(n);
- entry.timer=setTimeout(check,[16000,24000,65000][step]);
+ job.timer=setTimeout(check,[12000,26000,65000][step]);
  if(img.complete&&img.naturalWidth)done();
 }
 function load(n){
  if(n<1||n>N)return;
  const existing=readers.get(n);
  if(existing){
-  if(existing.img&&existing.state==='loading'&&(visible(n)||n===target))existing.img.fetchPriority='high';
+  if(existing.state==='loading'&&(visible(n)||n===target)){
+   for(const job of existing.jobs)job.img.fetchPriority='high';
+  }
   return;
  }
- const entry={};
+ const entry={jobs:new Set()};
  readers.set(n,entry);attempt(n,entry,0);
 }
 function warm(){
