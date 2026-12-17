@@ -10,7 +10,8 @@
 <meta name="description" content="怀艳娜的体验设计作品集，收录百工、百鉴、Persona、Zeus 与 MWS 等项目。">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23111111'/%3E%3Cpath stroke='%23ffd000' stroke-width='4' d='M7 10h18M7 17h12M7 24h6'/%3E%3C/svg%3E">
 <style>
-:root{color-scheme:dark;--gold:#ffd000;--ink:#111;--line:#303030;--bar:54px;--top:calc(var(--bar) + env(safe-area-inset-top));--view:calc(100vh - var(--top));--view:calc(100svh - var(--top));--paper-gap:10px;--surround:#262626;--gutter:clamp(18px,2vw,36px);--max:calc((var(--view) - 2 * var(--paper-gap)) * 16 / 9);--side:clamp(14px,3.35vw,72px)}
+:root{color-scheme:dark;--gold:#ffd000;--ink:#111;--line:#303030;--bar:54px;--top:calc(var(--bar) + env(safe-area-inset-top));--view:calc(100vh - var(--top));--paper-gap:10px;--surround:#262626;--gutter:clamp(18px,2vw,36px);--max:calc((var(--view) - 2 * var(--paper-gap)) * 16 / 9);--side:clamp(14px,3.35vw,72px)}
+@supports(height:100svh){:root{--view:calc(100svh - var(--top))}}
 *{box-sizing:border-box}
 html{background:#111;scroll-padding-top:var(--top);-webkit-text-size-adjust:100%;overflow-anchor:none}
 body{margin:0;background:var(--ink);color:#f2f2f0;font:14px/1.5 "PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;font-variant-numeric:tabular-nums}
@@ -49,6 +50,9 @@ svg{display:block;flex:none;width:19px;height:19px;fill:none;stroke:currentColor
 .sheet img{position:absolute;display:block;width:100%;height:100%;inset:0;cursor:zoom-in;user-select:none;-webkit-user-select:none;-webkit-user-drag:none;touch-action:pan-x pan-y pinch-zoom;background:#111}
 .sheet:not(.ok):after{content:attr(data-label);font:13px ui-monospace,monospace;letter-spacing:.08em;position:absolute;color:#888;pointer-events:none}
 .sheet.fail:after{display:none}
+.sheet:not(.ok) img{visibility:hidden}
+.sheet .retry{position:absolute;inset:0;margin:auto;width:fit-content;height:fit-content;max-width:95%}
+@supports not (aspect-ratio:16/9){.art:before{display:block;content:"";padding-top:56.25%}}
 .retry{border:1px solid #4e4e4e;border-radius:8px;color:#eee;padding:10px 16px;background:#222;z-index:1}
 .hot{position:absolute;z-index:1;display:block;border-radius:4px}
 .hot:focus-visible{outline-offset:3px}
@@ -85,9 +89,11 @@ h2{margin:0;font-weight:600;letter-spacing:.04em;font-size:20px}
 #dpage{display:inline-block;text-align:center;color:#ccc;font:13px ui-monospace,monospace;min-width:66px}
 #stage{flex:1;overflow:auto;overscroll-behavior:contain;cursor:grab;touch-action:pan-x pan-y pinch-zoom;scrollbar-width:thin;scrollbar-color:#575757 #141414}
 #stage.dragging{cursor:grabbing}
-#frame{display:flex;align-items:center;justify-content:center;min-width:100%;min-height:100%}
+#frame{position:relative;display:flex;align-items:center;justify-content:center;min-width:100%;min-height:100%}
 #large{display:block;flex:none;user-select:none;-webkit-user-select:none;-webkit-user-drag:none;background:#111}
-#enlargeError{position:absolute;inset:50% auto auto 50%;transform:translate(-50%,-50%)}
+#preview{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);pointer-events:none;background:#111}
+#zoomState,#enlargeError{position:absolute;bottom:calc(18px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);white-space:nowrap;background:#222e;border-radius:8px;padding:9px 15px;color:#eee}
+#zoomState{font-size:12px;pointer-events:none}
 @media(hover:hover){
 .ctl:not(:disabled):hover,.item:hover{background:#282828;color:#fff}
 .item[aria-current=true]:hover{background:#39341e;color:var(--gold)}
@@ -171,8 +177,9 @@ h2{margin:0;font-weight:600;letter-spacing:.04em;font-size:20px}
 <button class="ctl" id="plus" title="放大" aria-label="继续放大"><svg><use href="#more"/></svg></button></div>
 <button class="ctl" id="closeDetail" aria-label="关闭放大阅读" autofocus><span class="wide">关闭</span><svg><use href="#x"/></svg></button>
 </div></div>
-<div id="stage"><div id="frame"><img id="large" draggable="false" alt=""></div></div>
-<button id="enlargeError" class="retry" hidden>重新加载本页</button>
+<div id="stage"><div id="frame"><img id="preview" hidden draggable="false" alt=""><img id="large" draggable="false" alt=""></div></div>
+<span id="zoomState" role="status" hidden>正在载入高清页…</span>
+<button id="enlargeError" class="retry" hidden>重新加载高清页</button>
 </dialog>
 <script>
 'use strict';
@@ -194,8 +201,8 @@ const topics=[
 ];
 const section=n=>book.filter(e=>e[0]<=n).pop();
 const pages=$('pages'), toc=$('toc'),detail=$('detail'), stage=$('stage'),large=$('large');
-const sheets=[null], loaded=new Set(), tocRows=[];
-let current=1, active=0, extra=0, animation=0, target=0, first=true, pendingSync=0;
+const sheets=[null],tocRows=[];
+let current=1,active=0,animation=0,target=0,pendingSync=0;
 const pageLabel=n=>'第 '+pad(n)+' 页 · '+topics[n-1];
 const route=n=>'#p'+pad(n);
 function fromHash(){
@@ -223,62 +230,144 @@ function setCurrent(n,force=false){
  clearTimeout(pendingSync);
  pendingSync=setTimeout(()=>updateHash(current),125);
 }
-function load(n,priority='auto'){
- if(n<1||n>N||loaded.has(n))return;
- const sheet=sheets[n],art=sheet.firstChild;
- if(sheet.classList.contains('fail'))return;
- const img=new Image(1920,1080);img.draggable=false;
- img.alt=pageLabel(n);img.decoding='async';img.fetchPriority=priority;
- function done(){
-  if(img.parentNode!==art)return;
-  sheet.classList.add('ok');
-  if(first){first=false;requestAnimationFrame(sync)}
+const readers=new Map();
+let leftPage=1,rightPage=0,warmTimer=0,direction=1;
+const visible=n=>n>=leftPage&&n<=rightPage;
+const compact='(max-width:780px)';
+const compatible=n=>'view/'+pad(n)+'.webp';
+function readingPicture(n,img){
+ const pic=document.createElement('picture');
+ for(const folder of ['mobile','screen']){
+  const source=document.createElement('source');
+  source.type='image/avif';
+  if(folder==='mobile')source.media=compact;
+  source.srcset=folder+'/'+pad(n)+'.avif';
+  pic.append(source);
  }
- img.onload=done;
- img.onerror=()=>{
-  if(img.parentNode!==art)return;
-  loaded.delete(n);img.remove();sheet.classList.add('fail');
-  const retry=document.createElement('button');retry.className='retry';retry.textContent='重新加载第 '+pad(n)+' 页';
-  retry.style.position='absolute';retry.style.inset='0';retry.style.margin='auto';retry.style.width='fit-content';retry.style.height='fit-content';
-  retry.onclick=e=>{e.stopPropagation();retry.remove();sheet.classList.remove('fail');load(n,'high')};
-  art.append(retry);
-  if(first){first=false;requestAnimationFrame(sync)}
- };
- art.prepend(img);loaded.add(n);img.src=url(n);
+ pic.append(img);
+ return pic;
+}
+function detach(entry){
+ clearTimeout(entry.timer);
+ if(entry.img){
+  entry.img.onload=entry.img.onerror=null;
+  entry.node.remove();
+  entry.img.remove();
+  entry.img.removeAttribute('src');
+  entry.img=null;
+ }else if(entry.node)entry.node.remove();
+ entry.node=null;
 }
 function release(n){
- const sheet=sheets[n],im=sheet.querySelector('img');
- if(im){im.onload=im.onerror=null;im.remove();im.removeAttribute('src')}
- sheet.classList.remove('ok');loaded.delete(n);
+ const entry=readers.get(n);
+ if(!entry)return;
+ readers.delete(n);
+ detach(entry);
+ sheets[n].classList.remove('ok','fail');
+}
+function attempt(n,entry,step){
+ const sheet=sheets[n],art=sheet.firstChild;
+ const img=new Image(1920,1080);
+ img.draggable=false;img.alt=pageLabel(n);img.decoding='async';
+ img.fetchPriority=visible(n)||n===target?'high':'low';
+ const node=step===0?readingPicture(n,img):img;
+ entry.img=img;entry.node=node;entry.state='loading';
+ const live=()=>readers.get(n)===entry&&entry.img===img;
+ function done(){
+  if(!live())return;
+  if(!img.naturalWidth){failed();return}
+  clearTimeout(entry.timer);
+  entry.state='ok';sheet.classList.add('ok');
+ }
+ function failed(){
+  if(!live())return;
+  if(!visible(n)&&n!==target){release(n);return}
+  sheet.classList.remove('ok');
+  detach(entry);
+  if(step<2&&navigator.onLine!==false){
+   entry.state='waiting';
+   entry.timer=setTimeout(()=>{
+    if(readers.get(n)!==entry)return;
+    if(visible(n)||n===target)attempt(n,entry,step+1);
+    else release(n);
+   },step===0?400:1200);
+   return;
+  }
+  entry.state='error';sheet.classList.add('fail');
+  const retry=document.createElement('button');
+  retry.className='retry';retry.textContent='重新加载第 '+pad(n)+' 页';
+  retry.onclick=e=>{e.stopPropagation();release(n);load(n)};
+  entry.node=retry;art.append(retry);
+ }
+ function check(){
+  if(!live()||entry.state==='ok')return;
+  if(img.complete&&img.naturalWidth){done();return}
+  if(document.hidden){entry.timer=setTimeout(check,3000);return}
+  failed();
+ }
+ img.onload=done;img.onerror=failed;
+ art.prepend(node);
+ img.src=step===2?url(n):compatible(n);
+ entry.timer=setTimeout(check,[16000,24000,65000][step]);
+ if(img.complete&&img.naturalWidth)done();
+}
+function load(n){
+ if(n<1||n>N)return;
+ const existing=readers.get(n);
+ if(existing){
+  if(existing.img&&existing.state==='loading'&&(visible(n)||n===target))existing.img.fetchPriority='high';
+  return;
+ }
+ const entry={};
+ readers.set(n,entry);attempt(n,entry,0);
+}
+function warm(){
+ const network=navigator.connection||{};
+ if(document.hidden||detail.open||toc.open||network.saveData)return;
+ const step=rightPage===N?-1:(target||leftPage===1?1:direction);
+ const start=step>0?rightPage:leftPage;
+ const count=/2g/.test(network.effectiveType||'')?1:2;
+ for(let i=1;i<=count;i++)load(start+step*i);
 }
 function sync(){
  animation=0;
  const offset=document.querySelector('header').getBoundingClientRect().bottom;
  const a=sheets[1].getBoundingClientRect(),pitch=sheets[2].getBoundingClientRect().top-a.top;
- if(!pitch)return;
- const atEnd=window.scrollY+innerHeight>=document.documentElement.scrollHeight-2;
- const available=innerHeight-offset, start=(offset-a.top)/pitch;
+ if(pitch<=0||a.height<=0){load(target||current);return}
+ const atEnd=scrollY+innerHeight>=document.documentElement.scrollHeight-2;
+ const available=Math.max(1,innerHeight-offset),start=(offset-a.top)/pitch;
+ const gap=pitch-a.height;
  let n=clamp(Math.floor(start+Math.min(available/pitch*.47,.5))+1,1,N);
  if(atEnd)n=(target&&target>=Math.floor(start)+1)?target:N;
- else if(target && Math.abs(target-1-start)<.05)n=target;
+ else if(target&&Math.abs((target-1-start)*pitch)<=gap+1)n=target;
  else target=0;
  setCurrent(n);
- load(n,'high');
- if(!first){
-  const buffer=extra?Math.min(pitch*.74,available*.68):0;
-  const left=clamp(Math.floor(start-buffer/pitch+.002)+1,1,N);
-  const right=clamp(Math.ceil(start+(available+buffer)/pitch-.002),1,N);
-  for(let i=left;i<=right;i++)load(i,i===n?'high':'low');
-  for(const i of loaded)if(i<left-4||i>right+4)release(i);
+ const left=clamp(Math.floor(start+gap/pitch+.001)+1,1,N);
+ const right=clamp(Math.ceil(start+available/pitch-.001),left,N);
+ if(left!==leftPage)direction=left>leftPage?1:-1;
+ leftPage=left;rightPage=right;
+ for(const [i,entry] of readers){
+  const spare=entry.state==='ok'?3:2;
+  if(i!==n&&(i<left-spare||i>right+spare))release(i);
  }
+ load(n);
+ for(let i=left;i<=right;i++)load(i);
+ clearTimeout(warmTimer);
+ warmTimer=setTimeout(warm,240);
 }
 function requestSync(){if(!animation)animation=requestAnimationFrame(sync)}
+function resume(force){
+ if(document.hidden)return;
+ for(const [i,entry] of readers){
+  if(entry.state==='error'||(force&&entry.state!=='ok'))release(i);
+ }
+ requestSync();
+}
 function jump(n){
  n=clamp(Math.round(n),1,N);target=n;
- load(n,'high');
  const y=scrollY+sheets[n].getBoundingClientRect().top-document.querySelector('header').getBoundingClientRect().bottom-parseFloat(getComputedStyle(pages).paddingTop);
  window.scrollTo(0,Math.max(0,Math.round(y)));
- setCurrent(n,true);updateHash(n);requestSync();
+ setCurrent(n,true);updateHash(n);load(n);requestSync();
 }
 function nav(n){if(toc.open)toc.close();jump(n)}
 function addZone(art,index,x,y,w,h){
@@ -338,15 +427,54 @@ function updateSize(factor,x,y,point){
  const a=point?point[0]:(stage.scrollLeft+fx-Math.max(0,(vw-iw)/2))/(iw||1);
  const b=point?point[1]:(stage.scrollTop+fy-Math.max(0,(vh-ih)/2))/(ih||1);
  const w=Math.round(fit*ratio),h=Math.round(w*9/16);
- $('frame').style.width=large.style.width=w+'px';$('frame').style.height=large.style.height=h+'px';
+ $('frame').style.width=large.style.width=preview.style.width=w+'px';$('frame').style.height=large.style.height=preview.style.height=h+'px';
  stage.scrollLeft=w*a-fx;stage.scrollTop=h*b-fy;
  zoom=ratio;$('ratio').textContent=Math.round(100*zoom)+'%';$('minus').disabled=zoom<=1;$('plus').disabled=zoom>=9;
 }
+const preview=$('preview'),notice=$('zoomState');
+let highTimer=0,noticeTimer=0,highVersion=0;
+function resetHigh(){
+ ++highVersion;clearTimeout(highTimer);clearTimeout(noticeTimer);
+ large.onerror=large.onload=null;large.removeAttribute('src');large.style.visibility='hidden';
+ preview.onload=preview.onerror=null;preview.hidden=true;preview.removeAttribute('src');
+ notice.hidden=true;$('enlargeError').hidden=true;
+}
 function showDetail(n){
- active=clamp(n,1,N);$('dpage').textContent=pad(active)+' / '+N;
- $('enlargeError').hidden=true;large.alt=pageLabel(active);
- large.onerror=()=>{$('enlargeError').hidden=false};
- large.src=url(active);$('dp').disabled=active===1;$('dn').disabled=active===N;
+ resetHigh();
+ active=clamp(n,1,N);const page=active,version=highVersion;
+ $('dpage').textContent=pad(page)+' / '+N;
+ $('dp').disabled=page===1;$('dn').disabled=page===N;
+ large.alt=pageLabel(page);
+ const small=readers.get(page);
+ const ready=small&&small.state==='ok'&&small.img;
+ const interim=ready&&(ready.currentSrc||ready.src);
+ preview.onerror=()=>{preview.hidden=true};
+ preview.src=interim||compatible(page);
+ preview.hidden=false;
+ noticeTimer=setTimeout(()=>{if(highVersion===version)notice.hidden=false},700);
+ function high(retry){
+  if(version!==highVersion)return;
+  large.onload=()=>{
+   if(highVersion!==version)return;
+   clearTimeout(noticeTimer);clearTimeout(highTimer);
+   preview.hidden=true;preview.removeAttribute('src');
+   notice.hidden=true;$('enlargeError').hidden=true;
+   large.style.visibility='visible';
+  };
+  function unavailable(){
+   if(highVersion!==version)return;
+   clearTimeout(highTimer);clearTimeout(noticeTimer);
+   notice.hidden=true;$('enlargeError').hidden=false;
+  }
+  large.onerror=()=>{
+   clearTimeout(highTimer);
+   if(!retry)highTimer=setTimeout(()=>high(true),800);
+   else unavailable();
+  };
+  highTimer=setTimeout(unavailable,45000);
+  large.src=url(page)+(retry?'?retry=1':'');
+ }
+ high(false);
 }
 function openZoom(n,a=.5,b=.5,code=false){
  if(!detail.showModal){window.open(url(n),'_blank','noopener');return}
@@ -366,7 +494,7 @@ $('magnify').onclick=()=>openZoom(current);
 $('qr').onclick=()=>openZoom(103,.6895,.513,true);
 $('closeDetail').onclick=()=>detail.close();
 detail.onclose=()=>{
- const to=active;active=0;fingers.clear();stage.classList.remove('dragging');large.onerror=null;large.removeAttribute('src');
+ const to=active;active=0;fingers.clear();stage.classList.remove('dragging');resetHigh();
  if(to!==detailOrigin)jump(to);else requestSync();
 };
 $('dp').onclick=()=>turnDetail(-1);$('dn').onclick=()=>turnDetail(1);
@@ -413,14 +541,18 @@ document.addEventListener('keydown',e=>{
  if(e.key==='+'||e.key==='=')openZoom(current)
 });
 if('scrollRestoration' in history)history.scrollRestoration='manual';
-window.addEventListener('scroll',()=>{if(!first&&scrollY>20)extra=1;requestSync()},{passive:true});
+window.addEventListener('scroll',requestSync,{passive:true});
+window.addEventListener('pageshow',()=>resume(false));
+window.addEventListener('online',()=>resume(true));
+document.addEventListener('visibilitychange',()=>resume(false));
+if(window.visualViewport)window.visualViewport.addEventListener('resize',requestSync,{passive:true});
 window.addEventListener('hashchange',()=>jump(fromHash()));
 let lastWidth=innerWidth;
 window.addEventListener('resize',()=>{
  const changed=Math.abs(innerWidth-lastWidth)>10;lastWidth=innerWidth;
  if(detail.open)updateSize(zoom);else if(changed)jump(current);else requestSync()
 });
-const start=fromHash();jump(start);
+const start=fromHash();jump(start);sync();
 </script>
 </body>
 </html>
